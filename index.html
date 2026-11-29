@@ -187,6 +187,25 @@ input.txt{min-height:52px;font-size:20px;font-family:var(--f-mono)}
 .vhint{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:0;right:0;text-align:center;color:rgba(255,255,255,.75);font-size:14px}
 .toast{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);background:var(--fg);color:#fff;padding:12px 18px;border-radius:12px;font-weight:600;z-index:50;width:max-content;max-width:calc(100% - 32px);text-align:center}
 
+/* QR codes */
+.qrbtn{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;min-height:56px;border-radius:14px;border:2px solid var(--accent);background:var(--surface);color:var(--accent);font-weight:700;font-size:17px;cursor:pointer}
+.qrbtn input{position:absolute;opacity:0;width:1px;height:1px}
+.qrbtn svg{width:24px;height:24px;stroke:var(--accent);fill:none;stroke-width:2}
+.qrgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
+.qrcard{background:#fff;border:1.5px solid #9AA89F;border-radius:12px;padding:12px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;color:#122019;break-inside:avoid;page-break-inside:avoid}
+.qrcard .qrtop{width:100%;background:var(--accent);color:#fff;border-radius:6px;padding:4px 6px;font-family:var(--f-display);font-weight:700;font-size:13px;letter-spacing:.06em}
+.qrcard .qrimg{width:100%;max-width:200px;aspect-ratio:1}
+.qrcard .qrimg svg{width:100%;height:100%;display:block}
+.qrcard b{font-family:var(--f-display);font-size:20px;line-height:1.1}
+.qrcard small{font-size:12px;color:#506157}
+@media print{
+  @page{size:A4;margin:12mm}
+  body{background:#fff}
+  #app{max-width:none;padding:0}
+  .noprint,.topbar,.bar,#layer,.toast{display:none!important}
+  .qrgrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8mm;margin:0}
+  .qrcard{border-radius:3mm}
+}
 /* gestor */
 .rcard{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px;width:100%;text-align:left}
 .counts{display:flex;flex-wrap:wrap;gap:6px}
@@ -217,6 +236,7 @@ table.mx{border-collapse:separate;border-spacing:4px;width:100%;min-width:340px}
 <div id="layer"></div>
 <script src="config.js"></script>
 <script src="sync.js"></script>
+<script src="qrcode.js"></script>
 <script>
 'use strict';
 // ================= Definições =================
@@ -412,6 +432,7 @@ function vInicio(){
   <p class="lead">Aproxime o celular da etiqueta do redutor</p>
   <p class="sub">A inspeção daquele redutor abre sozinha.</p>
   ${nfcBox()}
+  <div style="margin-top:10px">${qrLeitorBtn()}</div>
   <div class="section-h" style="margin-top:22px"><h3>Situação dos redutores</h3></div>
   <div class="stack" style="gap:8px;margin-top:8px">
   ${CAD.redutores.map(r=>{const p=prog(r.id);return `<div class="card" style="flex-direction:column;align-items:stretch;gap:4px">
@@ -551,7 +572,6 @@ function vGRed(){
   </div>
   <div class="section-h"><h3>Ações</h3></div>
   <div class="stack" style="gap:8px;margin-top:8px">
-    <button class="btn" data-act="abrirSemTag">Abrir inspeção sem etiqueta</button>
     ${p.feitos?`<button class="btn" data-act="gConcluir">Concluir inspeção (${p.total-p.feitos} pendentes)</button>`:''}
   </div>`;
 }
@@ -568,6 +588,30 @@ function vGHist(){
   ${h.erro?`<p class="nfcmsg err" style="margin-bottom:10px">Sem conexão com o servidor: mostrando só o que está neste celular.</p>`:''}
   <div class="stack">${lista.length?lista.map(g=>recView(g)).join(''):(h.carregando?'':'<p class="hint">Nenhuma inspeção registrada nesta posição.</p>')}</div>`;
 }
+function qrLeitorBtn(){
+  return `<label class="qrbtn"><input type="file" accept="image/*" capture="environment" id="qrInput"><svg viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="M7 12h10"/></svg><span id="qrLbl">Ler QR code do redutor</span></label>`;
+}
+function qrSvg(texto){
+  try{const q=qrcode(0,'M');q.addData(texto);q.make();return q.createSvgTag({cellSize:4,margin:0,scalable:true})}
+  catch(e){return `<p class="hint">${esc(texto)}</p>`}
+}
+function vGQR(){
+  return `<div class="topbar"><button class="back" data-act="gTags" aria-label="Voltar">‹</button><div class="tt"><div class="eyebrow">Gestor</div><h2>QR codes dos redutores</h2></div></div>
+  <div class="noprint stack" style="gap:8px">
+    <p class="hint">Cada QR code abre o app já no redutor, igual à etiqueta NFC. Imprima, recorte e cole no redutor certo. Confira o código impresso antes de colar.</p>
+    <button class="btn pri" data-act="imprimirQR">Imprimir</button>
+    <p class="hint">No celular, o botão abre a opção de salvar em PDF. Para imprimir direto, abra o app no computador (o computador também precisa ser autorizado com o código).</p>
+  </div>
+  <div class="qrgrid">
+  ${CAD.redutores.map(r=>`<div class="qrcard">
+    <div class="qrtop">INSPEÇÃO DE REDUTOR</div>
+    <b>${esc(r.nome)}</b><small>${esc(r.local||'')}</small>
+    <div class="qrimg">${qrSvg(urlRedutor(r.id))}</div>
+    <span class="mono" style="font-weight:700">${esc(r.id)}</span>
+    <small>Aponte a câmera ou use "Ler QR code" no app</small>
+  </div>`).join('')}
+  </div>`;
+}
 function vGTags(){
   const u=NFC.ultima;
   return `<div class="topbar"><button class="back" data-act="gestorVolta" aria-label="Voltar">‹</button><div class="tt"><div class="eyebrow">Gestor</div><h2>Etiquetas NFC</h2></div></div>
@@ -575,6 +619,7 @@ function vGTags(){
   <div class="lida"><div class="eyebrow">Última etiqueta lida</div>
     ${u?`<div class="mono">Serial: ${esc(u.serial||'-')}</div><div class="mono" style="word-break:break-all">${esc(u.url||u.texto||'(etiqueta vazia)')}</div>${u.serial?`<button class="btn sm" data-act="copiar" data-v="${esc(u.serial)}">Copiar serial</button>`:''}`:`<p class="hint">Aproxime qualquer etiqueta para ver o conteúdo e o serial. ${NFC.ativo?'':'Ligue o leitor primeiro.'}</p>${NFC.ativo?'':nfcBox()}`}
   </div>
+  <button class="btn pri" data-act="gQR" style="margin-top:12px;width:100%">QR codes dos redutores (imprimir)</button>
   <div class="section-h"><h3>Redutores</h3><span class="hint">grava o link do app</span></div>
   <div class="stack" style="gap:8px;margin-top:8px">
   ${CAD.redutores.map(r=>`<div class="tagrow"><div class="tt"><b>${esc(r.nome)}</b><small>${esc(urlRedutor(r.id))}</small></div><button class="btn sm pri" data-act="gravar" data-tipo="red" data-id="${esc(r.id)}">Gravar</button></div>`).join('')}
@@ -592,8 +637,8 @@ function render(){
   if(!CAD){app.innerHTML=vSemCad();return}
   if((nav.screen==='cracha'||nav.screen==='naoCad')&&!redById(nav.red))nav.screen='naoCad';
   if(['redutor','eixo','item'].includes(nav.screen)&&(!sessao||!redById(sessao.red)))nav={screen:'inicio'};
-  if(['gestor','gRed','gHist','gTags'].includes(nav.screen)&&!GESTOR)nav={screen:'gpin'};
-  const V={inicio:vInicio,naoCad:vNaoCad,cracha:vCracha,redutor:vRedutor,eixo:vEixo,item:vItem,fim:vFim,gpin:vGpin,gestor:vGestor,gRed:vGRed,gHist:vGHist,gTags:vGTags}[nav.screen]||vInicio;
+  if(['gestor','gRed','gHist','gTags','gQR'].includes(nav.screen)&&!GESTOR)nav={screen:'gpin'};
+  const V={inicio:vInicio,naoCad:vNaoCad,cracha:vCracha,redutor:vRedutor,eixo:vEixo,item:vItem,fim:vFim,gpin:vGpin,gestor:vGestor,gRed:vGRed,gHist:vGHist,gTags:vGTags,gQR:vGQR}[nav.screen]||vInicio;
   app.innerHTML=V();
   if(nav.screen==='cracha')ls('insp-aguarda',{red:nav.red,ts:Date.now()});
   if(nav.screen==='item'&&draft)updateSave();
@@ -842,10 +887,11 @@ async function acao(a,t){
     case 'gRed':go('gRed',{red:t.dataset.id});break;
     case 'gRedVolta':go('gRed');break;
     case 'gTags':go('gTags');break;
+    case 'gQR':go('gQR');break;
+    case 'imprimirQR':try{window.print()}catch(err){toast('Não foi possível abrir a impressão')}break;
     case 'gHist':{nav.hist={carregando:!DEMO&&navigator.onLine};go('gHist',{eixo:t.dataset.e,item:t.dataset.i});
       if(nav.hist.carregando){const k=nav.red+nav.eixo+nav.item;try{const j=await apiGet({action:'historico',redutor:nav.red,eixo:nav.eixo,item:nav.item});if(nav.screen==='gHist'&&nav.red+nav.eixo+nav.item===k){nav.hist={lista:j.lista};render()}}catch(err){if(naoAutorizado(err)){await perdeuAutorizacao();return}if(nav.screen==='gHist'){nav.hist={erro:err.message};render()}}}
       break}
-    case 'abrirSemTag':sessao=null;salvarSessao();go('cracha',{red:nav.red});break;
     case 'gConcluir':{const p=prog(nav.red);sheet(`<h2>Concluir inspeção?</h2><p>${p.total-p.feitos?`<b>${p.total-p.feitos} itens</b> ainda estão pendentes e vão constar como não inspecionados no relatório.`:'Todos os itens foram inspecionados.'}</p><div class="btns"><button class="btn" data-act="fechar">Voltar</button><button class="btn pri" data-act="gConcluirOk">Concluir</button></div>`);break}
     case 'gConcluirOk':await novoEvento('conclusao',nav.red,'GESTOR','pelo gestor',GESTOR_PIN);closeLayer();toast('Inspeção concluída');render();agendarEnvio();break;
     case 'gravar':gravar(t.dataset.tipo,t.dataset.id);break;
@@ -880,7 +926,27 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id==='matIn')document.querySelector('[data-act="matOk"]').click();
 });
 document.addEventListener('input',e=>{if(e.target.id==='relato'&&draft){draft.relato=e.target.value;persistDraft();updateSave()}});
+async function lerQR(file){
+  const lbl=document.getElementById('qrLbl');if(lbl)lbl.textContent='Lendo QR code…';
+  try{
+    if(!('BarcodeDetector' in window))throw new Error('semDetector');
+    let bmp;try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(_){bmp=await createImageBitmap(file)}
+    const cods=await new BarcodeDetector({formats:['qr_code']}).detect(bmp);
+    if(bmp.close)bmp.close();
+    if(!cods.length){toast('Nenhum QR code na foto. Chegue mais perto e tente de novo.');return}
+    const txt=cods[0].rawValue||'';
+    if(etiquetaEstranha(txt)){sheet(`<h2>QR code adulterado</h2><p>Este QR code aponta para um endereço diferente do app oficial. Não use e avise o gestor.</p><div class="lida"><div class="mono" style="word-break:break-all">${esc(txt)}</div></div><button class="btn" data-act="fechar">Fechar</button>`);return}
+    const rid=redDeUrl(txt);
+    if(!rid){toast('Este QR code não é de um redutor');return}
+    try{navigator.vibrate&&navigator.vibrate(90)}catch(_){}
+    abrirRedutor(rid);
+  }catch(err){
+    if(err&&err.message==='semDetector')sheet(`<h2>Leia com a câmera do celular</h2><p>Este navegador não lê QR code dentro do app. Abra a câmera do celular, aponte para o QR code e toque no link que aparecer.</p><button class="btn" data-act="fechar">Fechar</button>`);
+    else toast('Não consegui ler o QR code. Tente de novo.');
+  }finally{const l=document.getElementById('qrLbl');if(l)l.textContent='Ler QR code do redutor'}
+}
 document.addEventListener('change',async e=>{
+  if(e.target.id==='qrInput'){const f=e.target.files&&e.target.files[0];e.target.value='';if(f)await lerQR(f);return}
   if((e.target.id!=='fotoInput'&&e.target.id!=='galInput')||!draft)return;
   const files=[...e.target.files];if(!files.length)return;
   const lbl=document.querySelector('#camLbl span');if(lbl)lbl.textContent='Processando foto…';
@@ -903,6 +969,7 @@ function voltar(){
     case 'gpin':go('inicio');return true;
     case 'gestor':acao('sairGestor');return true;
     case 'gRed':case 'gTags':go('gestor');return true;
+    case 'gQR':go('gTags');return true;
     case 'gHist':go('gRed');return true;
   }
   return false;

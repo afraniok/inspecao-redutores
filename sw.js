@@ -1,9 +1,9 @@
 // Service worker: deixa o app abrir sem internet e envia a fila
 // quando a conexão voltar, mesmo com o app fechado.
 // Ao publicar uma versão nova do app, aumente VERSAO.
-var VERSAO = 'v5';
+var VERSAO = 'v6';
 var CACHE = 'insp-' + VERSAO;
-var ARQUIVOS = ['./', 'index.html', 'config.js', 'sync.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+var ARQUIVOS = ['./', 'index.html', 'config.js', 'sync.js', 'qrcode.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 importScripts('config.js', 'sync.js');
 
