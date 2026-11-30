@@ -2,7 +2,7 @@
 //  Armazenamento local (IndexedDB) + envio da fila ao servidor
 //  Usado pela página E pelo service worker (envio em segundo plano)
 // ============================================================
-var DB_NOME = 'insp-redutores', DB_VERSAO = 1, _dbPromise = null, _enviando = false, _token = null;
+var DB_NOME = 'insp-redutores', DB_VERSAO = 2, _dbPromise = null, _enviando = false, _enviandoVideo = false, _token = null;
 
 function db() {
   if (!_dbPromise) _dbPromise = new Promise(function (res, rej) {
@@ -13,6 +13,8 @@ function db() {
       if (!d.objectStoreNames.contains('eventos')) d.createObjectStore('eventos', { keyPath: 'id' });
       if (!d.objectStoreNames.contains('fotos')) d.createObjectStore('fotos');
       if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+      if (!d.objectStoreNames.contains('comps')) d.createObjectStore('comps', { keyPath: 'id' });   // complementos (texto + fotos)
+      if (!d.objectStoreNames.contains('videos')) d.createObjectStore('videos', { keyPath: 'id' }); // vídeos dos complementos (fila própria)
     };
     r.onsuccess = function () { res(r.result); };
     r.onerror = function () { rej(r.error); };
@@ -79,7 +81,7 @@ async function syncFila() {
       var dados = Object.assign({}, r); delete dados.sync; delete dados.fotoIds; delete dados.erroServidor; dados.fotos = fotos;
       try {
         var resp = await apiPost({ action: 'registro', reg: dados });
-        r.sync = 'ok'; r.fotoIds = resp.fotoIds || [];
+        r.sync = 'ok'; r.okEm = Date.now(); r.fotoIds = resp.fotoIds || [];
         await idbDel('fotos', r.id);
         enviados++;
       } catch (e1) {
@@ -103,11 +105,58 @@ async function syncFila() {
       delete e.pinGestor;
       await idbPut('eventos', e);
     }
+    // complementos: depois dos registros (o registro original precisa chegar antes)
+    var cps = (await idbAll('comps')).filter(function (c) { return c.sync === 'pend'; }).sort(function (a, b) { return a.ts - b.ts; });
+    for (var q = 0; q < cps.length; q++) {
+      var c = cps[q], cb = (await idbGet('fotos', c.id)) || [], cf = [];
+      for (var w = 0; w < cb.length; w++) cf.push(await blobB64(cb[w]));
+      try {
+        var rc = await apiPost({ action: 'complemento', comp: {
+          id: c.id, registro_id: c.registro_id, mec: c.mec, via: c.via, texto: c.texto, fotos: cf, videos: c.nvideos || 0, ts: c.ts, disp: c.disp } });
+        c.sync = 'ok'; c.okEm = Date.now(); c.fotoIds = rc.fotoIds || [];
+        await idbDel('fotos', c.id);
+        enviados++;
+      } catch (e3) {
+        if (e3 && e3.codigo === 'invalido') { c.sync = 'recusado'; c.erroServidor = e3.message; }
+        else throw e3;
+      }
+      await idbPut('comps', c);
+    }
   } catch (err) {
     erro = (err && err.message) || String(err);
     codigo = (err && err.codigo) || '';
   } finally {
     _enviando = false;
+  }
+  return { enviados: enviados, erro: erro, codigo: codigo };
+}
+
+// Vídeos: fila separada e por último. Vídeo grande ou Wi-Fi ruim nunca travam registros e complementos.
+async function syncVideos() {
+  if (!CONFIG.API_URL || _enviandoVideo) return null;
+  if (!(await tokenAtual())) return null;
+  _enviandoVideo = true;
+  var enviados = 0, erro = null, codigo = '';
+  try {
+    var vs = (await idbAll('videos')).filter(function (v) { return v.sync === 'pend' && v.blob; }).sort(function (a, b) { return a.ts - b.ts; });
+    for (var i = 0; i < vs.length; i++) {
+      var v = vs[i];
+      try {
+        var r = await apiPost({ action: 'video', video: { id: v.id, complemento_id: v.complemento_id, n: v.n, b64: await blobB64(v.blob), disp: v.disp } });
+        v.sync = 'ok'; v.okEm = Date.now(); v.arquivoId = r.arquivoId || ''; v.blob = null;
+        enviados++;
+      } catch (e1) {
+        if (e1 && e1.codigo === 'aguardar') continue;               // complemento ainda não chegou: tenta na próxima
+        if (e1 && e1.codigo === 'invalido') { v.sync = 'recusado'; v.erroServidor = e1.message; v.blob = null; }
+        else throw e1;
+      }
+      await idbPut('videos', v);
+    }
+  } catch (err) {
+    erro = (err && err.message) || String(err);
+    codigo = (err && err.codigo) || '';
+  } finally {
+    _enviandoVideo = false;
   }
   return { enviados: enviados, erro: erro, codigo: codigo };
 }
