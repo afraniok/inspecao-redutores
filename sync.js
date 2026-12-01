@@ -16,7 +16,12 @@ function db() {
       if (!d.objectStoreNames.contains('comps')) d.createObjectStore('comps', { keyPath: 'id' });   // complementos (texto + fotos)
       if (!d.objectStoreNames.contains('videos')) d.createObjectStore('videos', { keyPath: 'id' }); // vídeos dos complementos (fila própria)
     };
-    r.onsuccess = function () { res(r.result); };
+    r.onsuccess = function () {
+      var d = r.result;
+      // versão nova do app precisa mudar o banco: solta a conexão em vez de travar a outra aba/serviço
+      d.onversionchange = function () { d.close(); _dbPromise = null; };
+      res(d);
+    };
     r.onerror = function () { rej(r.error); };
   });
   return _dbPromise;
