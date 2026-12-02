@@ -292,14 +292,20 @@ const ITEM={
   LA:{nome:'Rolamento LA',curto:'Rol. LA',tipo:'rol'},
   LOA:{nome:'Rolamento LOA',curto:'Rol. LOA',tipo:'rol'},
   PIN:{nome:'Pinhão',curto:'Pinhão',tipo:'eng'},
-  ENG:{nome:'Engrenagem',curto:'Engren.',tipo:'eng'}
+  ENG:{nome:'Engrenagem',curto:'Engren.',tipo:'eng'},
+  ACO:{nome:'Acoplamento',curto:'Acopl.',tipo:'aco'}
 };
-const itemNome=c=>(ITEM[c]||{nome:c}).nome, itemCurto=c=>(ITEM[c]||{curto:c}).curto, itemTipo=c=>(ITEM[c]||{tipo:'rol'}).tipo;
+// Ordem das colunas no mapa e dos grupos na tela do eixo. Código novo na planilha (aba Modelos) entra no fim.
+const ORDEM_ITENS=['LA','LOA','PIN','ENG','ACO'];
+const GRUPOS=[{tipo:'rol',nome:'Rolamentos'},{tipo:'eng',nome:'Engrenamento'},{tipo:'aco',nome:'Acoplamento'}];
+const itemNome=c=>(ITEM[c]||{nome:c}).nome, itemCurto=c=>(ITEM[c]||{curto:c}).curto, itemTipo=c=>(ITEM[c]||{tipo:'outro'}).tipo;
 const condNome=c=>(COND[c]||{nome:'?'}).nome;
 const COND={1:{nome:'OK',desc:'Sem problemas · 1 foto, relato opcional'},2:{nome:'Monitorar',desc:'Há problema, sem atuar agora: acompanhar até a próxima entressafra · 2 fotos e relato'},3:{nome:'Crítico',desc:'Há problema e precisa atuar nesta entressafra · 2 fotos e relato'}};
 const TAGS={
   rol:['Pista externa marcada','Pista interna marcada','Corpo rolante danificado','Gaiola danificada','Folga excessiva','Corrosão','Contaminação','Sinal de superaquecimento'],
-  eng:['Pitting','Desgaste','Trinca','Dente quebrado','Contato irregular','Corrosão']
+  eng:['Pitting','Desgaste','Trinca','Dente quebrado','Contato irregular','Corrosão'],
+  aco:['Desgaste dos dentes','Elemento elástico danificado','Desalinhamento aparente','Falta de graxa','Vazamento de graxa','Parafuso solto','Trinca','Corrosão'],
+  outro:['Desgaste','Trinca','Corrosão','Folga','Vazamento']
 };
 const MODELO_5E=[
   {id:'ENT',nome:'Eixo de entrada',sigla:'E',itens:['LA','LOA','PIN'],x:306,y:112,r:19},
@@ -358,6 +364,9 @@ const urlMecanico=c=>baseUrl()+'?m='+encodeURIComponent(c);
 
 // ================= Cadastro / consultas =================
 const redById=id=>CAD&&CAD.redutores.find(r=>r.id===id);
+// Ordem de exibição: Moenda A antes da B; dentro da moenda, 1º terno, 2º terno... (número lido do nome)
+const ternoDe=r=>{const m=String(r.nome||'').match(/(\d+)\s*[º°ªo]?\s*terno/i);return m?+m[1]:99};
+function ordenarCad(){if(CAD&&CAD.redutores)CAD.redutores.sort((a,b)=>String(a.local||'').localeCompare(String(b.local||''),'pt',{numeric:true})||ternoDe(a)-ternoDe(b)||String(a.nome).localeCompare(String(b.nome),'pt',{numeric:true}))}
 const mecById=c=>CAD&&CAD.mecanicos.find(m=>String(m.codigo)===String(c).trim());
 const mecNome=(c,nomeServidor)=>{const m=mecById(c);return m?m.nome:(nomeServidor||(c==='GESTOR'?'Gestor':'Matrícula '+c))};
 function eixosDe(rid){const r=redById(rid);return r&&CAD.modelos[r.modelo]?CAD.modelos[r.modelo]:[]}
@@ -471,7 +480,10 @@ function scheme(rid){
 }
 // Matriz eixo × item (andamento e relatório)
 function matriz(rid,clicavel){
-  const cols=['LA','LOA','PIN','ENG'];
+  const cols=ORDEM_ITENS.slice();
+  for(const e of eixosDe(rid))for(const it of e.itens)if(!cols.includes(it))cols.push(it);
+  const usados=new Set(eixosDe(rid).flatMap(e=>e.itens));
+  for(let i=cols.length-1;i>=0;i--)if(!usados.has(cols[i]))cols.splice(i,1);
   return `<div class="mxwrap"><table class="mx"><thead><tr><th></th>${cols.map(c=>`<th>${esc(itemCurto(c))}</th>`).join('')}</tr></thead><tbody>
   ${eixosDe(rid).map(e=>`<tr><th class="r" scope="row">${esc(nomeEixoCurto(e))}</th>${cols.map(c=>{
     if(!e.itens.includes(c))return '<td><button class="cell na" disabled aria-label="Não se aplica">—</button></td>';
@@ -731,11 +743,11 @@ function vEixo(){
   const row=it=>{const g=last(r.id,e.id,it);return `<button class="item ${g?'c'+g.cond:'p'}" data-act="item" data-id="${esc(it)}">
     <span style="flex:1;min-width:0"><span class="nm">${esc(itemNome(it))}</span><small>${g?`${esc(mecNome(g.mec,g.mecNome))} · ${fmt(g.ts)}${g.sync==='pend'?' · na fila':''}`:'Ainda não inspecionado'}</small></span>
     ${statusPill(g)}</button>`};
-  const rol=e.itens.filter(i=>itemTipo(i)==='rol'),eng=e.itens.filter(i=>itemTipo(i)==='eng');
+  const grupos=GRUPOS.map(g=>({nome:g.nome,itens:e.itens.filter(i=>itemTipo(i)===g.tipo)}));
+  grupos.push({nome:'Outros',itens:e.itens.filter(i=>!GRUPOS.some(g=>g.tipo===itemTipo(i)))});
   return `<div class="topbar"><button class="back" data-act="voltarRed" aria-label="Voltar">‹</button><div class="tt"><div class="eyebrow">${esc(r.nome)}</div><h2>${esc(e.nome)}</h2></div></div>
   <div class="stack" style="gap:18px;margin-top:6px">
-    ${rol.length?`<div class="group"><div class="eyebrow">Rolamentos</div>${rol.map(row).join('')}</div>`:''}
-    ${eng.length?`<div class="group"><div class="eyebrow">Engrenamento</div>${eng.map(row).join('')}</div>`:''}
+    ${grupos.filter(g=>g.itens.length).map(g=>`<div class="group"><div class="eyebrow">${g.nome}</div>${g.itens.map(row).join('')}</div>`).join('')}
   </div>
   <div class="bar"><div class="in"><div class="btns"><button class="btn" data-act="voltarRed">Voltar ao redutor</button></div></div></div>`;
 }
@@ -759,7 +771,7 @@ function vItem(){
       <div class="conds">${[1,2,3].map(c=>`<button class="cond c${c} ${d.cond===c?'on':''}" data-act="cond" data-c="${c}" aria-pressed="${d.cond===c}"><b><i style="background:var(--c${c})"></i>${COND[c].nome}</b><small>${COND[c].desc}</small></button>`).join('')}</div>
     </div>
     <div class="field"><div class="label">O que você viu <small>opcional, toque para marcar</small></div>
-      <div class="tags">${TAGS[tipo].map(t=>`<button class="tg ${d.tags.includes(t)?'on':''}" data-act="tag" data-t="${esc(t)}" aria-pressed="${d.tags.includes(t)}">${esc(t)}</button>`).join('')}</div>
+      <div class="tags">${(TAGS[tipo]||TAGS.outro).map(t=>`<button class="tg ${d.tags.includes(t)?'on':''}" data-act="tag" data-t="${esc(t)}" aria-pressed="${d.tags.includes(t)}">${esc(t)}</button>`).join('')}</div>
     </div>
     <div class="field"><div class="label">Relato <small>${d.cond>=2?'obrigatório':'opcional'}</small></div>
       <textarea id="relato" placeholder="Escreva, ou toque no microfone do teclado para ditar">${esc(d.relato)}</textarea>
@@ -1036,7 +1048,7 @@ async function refreshEstado(){
 }
 async function baixarCadastro(){
   if(DEMO||!TOKEN)return;
-  try{const j=await apiGet({action:'cadastro'});CAD=j.cadastro;await idbPut('kv',CAD,'cadastro');SYNC.erro=null}
+  try{const j=await apiGet({action:'cadastro'});CAD=j.cadastro;ordenarCad();await idbPut('kv',CAD,'cadastro');SYNC.erro=null}
   catch(e){if(naoAutorizado(e)){await perdeuAutorizacao();return}SYNC.erro='Não consegui baixar o cadastro: '+e.message}
 }
 async function atualizarDoServidor(){
@@ -1292,6 +1304,7 @@ window.addEventListener('popstate',()=>{if(voltar())armarVoltar()});
 // ================= Início =================
 async function boot(){
   try{CAD=await idbGet('kv','cadastro')||null}catch(e){}
+  ordenarCad();
   try{EST=await idbGet('kv','estado')||null}catch(e){}
   if(DEMO&&!CAD)CAD=DEMO_CAD;
   await carregarLocal();
