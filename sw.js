@@ -1,14 +1,15 @@
 // Service worker: deixa o app abrir sem internet e envia a fila
 // quando a conexão voltar, mesmo com o app fechado.
 // Ao publicar uma versão nova do app, aumente VERSAO.
-var VERSAO = 'v7.2';
+var VERSAO = 'v7.3';
 var CACHE = 'insp-' + VERSAO;
 var ARQUIVOS = ['./', 'index.html', 'config.js', 'sync.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 importScripts('config.js', 'sync.js');
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARQUIVOS); }).then(function () { return self.skipWaiting(); }));
+  // cache: 'reload' = baixa do GitHub de verdade, sem pegar cópia velha guardada pelo navegador (o GitHub Pages guarda até 10 min)
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARQUIVOS.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (e) {
@@ -28,7 +29,7 @@ self.addEventListener('fetch', function (e) {
   var chave = nav ? 'index.html' : req;
   e.respondWith(caches.open(CACHE).then(function (c) {
     return c.match(chave, { ignoreSearch: true }).then(function (hit) {
-      var rede = fetch(req).then(function (r) {
+      var rede = fetch(req, { cache: 'no-cache' }).then(function (r) {
         if (r && r.ok) c.put(chave, r.clone());
         return r;
       }).catch(function () { return null; });

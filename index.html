@@ -810,6 +810,13 @@ function vGestor(){
     <p class="hint">Com o modo gestor ativo, o histórico de cada item mostra os botões <b>Mudar condição</b>, <b>Excluir</b> e <b>Restaurar</b>. Toda mudança fica registrada na aba Ajustes, com o motivo; o registro original nunca é apagado.</p>
     <button class="btn pri" data-act="home">Ver andamento dos redutores</button>
     <button class="btn" data-act="gTags">Etiquetas NFC (redutores e crachás)</button>
+    <div class="rec">
+      <h3>Fila deste aparelho</h3>
+      <p class="hint">${pendentes()} aguardando envio · ${recusados().length} recusado(s).</p>
+      <button class="btn" data-act="verSync">Ver envio, corrigir recusados, cópia de segurança</button>
+      <button class="btn" data-act="importar">Importar cópia de segurança (arquivo)</button>
+      <p class="hint">Para trazer os dados de um aparelho que não consegue enviar: nele, salve a cópia de segurança; passe o arquivo para este aparelho (ou PC) e importe aqui.</p>
+    </div>
     ${DEMO?'':'<button class="btn" data-act="atualizar">Atualizar dados do servidor</button>'}
     <div class="rec">
       <h3>Entressafra</h3>
@@ -1029,7 +1036,7 @@ async function syncTick(){
     let r=null;try{r=await syncFila()}catch(e){r={erro:e.message}}
     SYNC.rodando=false;
     if(r&&naoAutorizado(r)){await perdeuAutorizacao();return}
-    if(r){SYNC.erro=r.erro||null;SYNC.ultimo=Date.now();if(r.enviados)await depoisDeEnviar()}
+    if(r){SYNC.erro=r.erro||null;SYNC.ultimo=Date.now();if(r.enviados)await depoisDeEnviar();else await carregarLocal()}  // recusas também mudam a fila
     updateChip();
   }
   // vídeos depois, em fila própria: não seguram registros novos
@@ -1038,7 +1045,7 @@ async function syncTick(){
     let r=null;try{r=await syncVideos()}catch(e){r={erro:e.message}}
     SYNC.video=false;
     if(r&&naoAutorizado(r)){await perdeuAutorizacao();return}
-    if(r){SYNC.erroVideo=r.erro||null;if(r.enviados)await depoisDeEnviar()}
+    if(r){SYNC.erroVideo=r.erro||null;if(r.enviados)await depoisDeEnviar();else await carregarLocal()}
     updateChip();
   }
 }
@@ -1092,6 +1099,126 @@ async function adicionarVideos(files){
     compDraft.videos.push({blob:f,nome:f.name||'',mb:mb(f.size)});
   }
   persistComp();render();
+}
+
+// ================= Recuperação: cópia de segurança, correção e limpeza da fila =================
+const naoEnviado=x=>x.sync==='pend'||x.sync==='recusado';
+const dataCurta=t=>new Date(t).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'});
+function b64Blob(b64,tipo){const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:tipo})}
+// Arquivo com tudo que ainda não chegou no servidor (fotos e vídeos dentro). Uma linha JSON por item.
+async function exportarBackup(){
+  await carregarLocal();
+  const partes=[],cont={reg:0,comp:0,evento:0,video:0},fotosDeId=async id=>{const bl=(await idbGet('fotos',id))||[];const o=[];for(const b of bl)o.push(await blobB64(b));return o};
+  partes.push(JSON.stringify({tipo:'meta',app:'inspecao-redutores',formato:1,disp:DISP,em:Date.now()})+'\n');
+  for(const r of LOCAL.regs.filter(naoEnviado)){partes.push(JSON.stringify({tipo:'reg',item:r,fotos:await fotosDeId(r.id)})+'\n');cont.reg++}
+  for(const c of LOCAL.comps.filter(naoEnviado)){partes.push(JSON.stringify({tipo:'comp',item:c,fotos:await fotosDeId(c.id)})+'\n');cont.comp++}
+  for(const e of LOCAL.eventos.filter(naoEnviado)){partes.push(JSON.stringify({tipo:'evento',item:e})+'\n');cont.evento++}
+  for(const v of LOCAL.videos.filter(v=>v.sync==='pend'&&v.blob)){const o=Object.assign({},v,{blob:null,mime:v.blob.type||'video/mp4'});partes.push(JSON.stringify({tipo:'video',item:o,b64:await blobB64(v.blob)})+'\n');cont.video++}
+  if(!cont.reg&&!cont.comp&&!cont.evento&&!cont.video){toast('Não há nada pendente neste aparelho');return}
+  const d=new Date(),z=n=>String(n).padStart(2,'0');
+  const nome=`inspecao-copia-${DISP}-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.json`;
+  const blob=new Blob(partes,{type:'application/json'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=nome;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  sheet(`<h2>Cópia de segurança salva</h2><p>Arquivo <b>${esc(nome)}</b> (${mb(blob.size)} MB) na pasta <b>Downloads</b> do aparelho.</p>
+    <p>Tem ${cont.reg} registro(s), ${cont.comp} complemento(s), ${cont.evento} evento(s) e ${cont.video} vídeo(s), com as fotos.</p>
+    <p class="hint">Nada foi apagado deste aparelho. Para enviar por outro aparelho ou pelo PC: Painel do gestor → Importar cópia de segurança.</p>
+    <button class="btn" data-act="fechar">Fechar</button>`);
+}
+async function importarBackup(file){
+  const txt=await file.text(),linhas=txt.split('\n').filter(Boolean);
+  let meta=null;try{meta=JSON.parse(linhas[0])}catch(e){}
+  if(!meta||meta.app!=='inspecao-redutores'){toast('Esse arquivo não é uma cópia de segurança do app');return}
+  await carregarLocal();
+  const tem={reg:new Set(LOCAL.regs.map(x=>x.id)),comp:new Set(LOCAL.comps.map(x=>x.id)),evento:new Set(LOCAL.eventos.map(x=>x.id)),video:new Set(LOCAL.videos.map(x=>x.id))};
+  const cont={reg:0,comp:0,evento:0,video:0,ja:0};
+  for(const l of linhas.slice(1)){
+    let o;try{o=JSON.parse(l)}catch(e){continue}
+    if(!o||!o.item||!o.item.id||!tem[o.tipo]){continue}
+    if(tem[o.tipo].has(o.item.id)){cont.ja++;continue}
+    const it=Object.assign({},o.item);
+    if(it.sync!=='recusado')it.sync='pend';
+    if(o.tipo==='reg'||o.tipo==='comp'){
+      const bl=(o.fotos||[]).map(b=>b64Blob(b,'image/jpeg'));
+      if(bl.length)await idbPut('fotos',bl,it.id);
+      await idbPut(o.tipo==='reg'?'regs':'comps',it);
+    }else if(o.tipo==='evento')await idbPut('eventos',it);
+    else if(o.tipo==='video'){if(!o.b64)continue;it.blob=b64Blob(o.b64,it.mime||'video/mp4');delete it.mime;it.sync='pend';await idbPut('videos',it)}
+    cont[o.tipo]++;
+  }
+  await carregarLocal();render();
+  sheet(`<h2>Cópia importada</h2><p>${cont.reg} registro(s), ${cont.comp} complemento(s), ${cont.evento} evento(s) e ${cont.video} vídeo(s) entraram na fila deste aparelho.${cont.ja?` ${cont.ja} já estavam aqui.`:''}</p>
+    <p class="hint">Do aparelho de origem: ${esc(meta.disp||'?')}, copiado em ${fmt(meta.em)}. ${recusados().length?'Há itens recusados: use "Corrigir e reenviar recusados".':''}</p>
+    <button class="btn pri" data-act="enviarAgora">Enviar agora</button><button class="btn" data-act="fechar">Fechar</button>`);
+}
+// Itens que o servidor recusou ou vai recusar por motivo que dá para corrigir:
+// data errada no celular (mais de 60 dias atrás) e mais de 6 fotos (versão antiga do app).
+const LIMITE_DATA=()=>Date.now()-55*864e5;
+function corrigiveis(){
+  const velho=x=>naoEnviado(x)&&x.ts<LIMITE_DATA();
+  const muitas=r=>naoEnviado(r)&&(FOTOS.get(r.id)||[]).length>MAX_FOTOS;
+  const datas=[...LOCAL.regs,...LOCAL.comps,...LOCAL.eventos].filter(velho);
+  const fotos=[...LOCAL.regs,...LOCAL.comps].filter(muitas);
+  const outros=recusados().filter(x=>!datas.includes(x)&&!fotos.includes(x));
+  return {datas,fotos,outros};
+}
+function vCorrigir(){
+  const {datas,fotos,outros}=corrigiveis();
+  if(!datas.length&&!fotos.length)return `<h2>Nada para corrigir</h2><p>Não há itens com data errada nem com mais de ${MAX_FOTOS} fotos.</p>${outros.length?`<p class="hint">${outros.length} recusado(s) por outro motivo: ${esc([...new Set(outros.map(x=>x.erroServidor||''))].join('; '))}</p>`:''}<button class="btn" data-act="fechar">Fechar</button>`;
+  const z=n=>String(n).padStart(2,'0'),h=new Date(),hoje=`${h.getFullYear()}-${z(h.getMonth()+1)}-${z(h.getDate())}`;
+  const dias=[...new Set(datas.map(x=>dataCurta(x.ts)))];
+  return `<h2>Corrigir e reenviar</h2>
+    ${datas.length?`<p><b>${datas.length}</b> item(ns) com a data do celular errada (${esc(dias.join(', '))}). O servidor recusa registro com mais de 60 dias.</p>
+      <label class="label" for="corrData">Data real da inspeção ${dias.length>1?`<small>(vale para ${esc(dias[0])}; os outros dias andam junto)</small>`:''}</label>
+      <input class="txt" type="date" id="corrData" value="${hoje}" max="${hoje}" style="font-family:var(--f-body);font-size:18px">
+      <p class="hint">A hora de cada registro é mantida; só a data muda. O relato ganha uma nota dizendo que a data foi corrigida.</p>`:''}
+    ${fotos.length?`<p><b>${fotos.length}</b> registro(s) com mais de ${MAX_FOTOS} fotos. As ${MAX_FOTOS} primeiras ficam no registro e as outras vão num complemento, junto dele.</p>`:''}
+    ${outros.length?`<p class="hint">${outros.length} recusado(s) por outro motivo ficam como estão: ${esc([...new Set(outros.map(x=>x.erroServidor||''))].join('; '))}</p>`:''}
+    <p class="nfcmsg err" id="corrErr" hidden></p>
+    <div class="btns"><button class="btn" data-act="fechar">Cancelar</button><button class="btn pri" data-act="corrigirOk">Corrigir e enviar</button></div>`;
+}
+async function corrigirRecusados(dataReal){
+  const {datas,fotos}=corrigiveis();
+  if(datas.length){
+    const ini=d=>{const x=new Date(d);x.setHours(0,0,0,0);return x.getTime()};
+    const p=dataReal.split('-').map(Number),alvo=new Date(p[0],p[1]-1,p[2]).getTime();
+    const base=ini(Math.min(...datas.map(x=>x.ts)));
+    const desloc=Math.round((alvo-base)/864e5)*864e5;   // dias inteiros: a hora fica igual
+    for(const x of datas){
+      const antes=x.ts;x.ts=Math.min(x.ts+desloc,Date.now());
+      const nota=` [Data corrigida pelo gestor: o celular marcava ${fmt(antes)}]`;
+      if(LOCAL.regs.includes(x))x.relato=String(x.relato||'')+nota;
+      else if(LOCAL.comps.includes(x))x.texto=String(x.texto||'')+nota;
+      else x.detalhe=String(x.detalhe||'')+nota;
+    }
+  }
+  const mudados=new Set(datas);
+  for(const r of fotos){
+    const bl=FOTOS.get(r.id)||[],resto=bl.slice(MAX_FOTOS);
+    await idbPut('fotos',bl.slice(0,MAX_FOTOS),r.id);FOTOS.set(r.id,bl.slice(0,MAX_FOTOS));
+    for(let i=0;i<resto.length;i+=MAX_FOTOS){
+      const ehComp=LOCAL.comps.includes(r);
+      const c={id:uid(),ts:r.ts+1000+i,registro_id:ehComp?r.registro_id:r.id,red:r.red,eixo:r.eixo,item:r.item,
+        texto:'Fotos adicionais do registro original (a versão antiga do app deixou salvar mais de '+MAX_FOTOS+').',
+        mec:r.mec,via:r.via||'',disp:r.disp||DISP,nvideos:0,sync:'pend'};
+      const parte=resto.slice(i,i+MAX_FOTOS);
+      await idbPut('fotos',parte,c.id);FOTOS.set(c.id,parte);await idbPut('comps',c);LOCAL.comps.push(c);
+    }
+    mudados.add(r);
+  }
+  for(const x of mudados){
+    x.sync='pend';delete x.erroServidor;
+    const st=LOCAL.regs.includes(x)?'regs':LOCAL.comps.includes(x)?'comps':'eventos';
+    await idbPut(st,x);
+  }
+  return mudados.size;
+}
+async function apagarRecusados(){
+  for(const r of LOCAL.regs.filter(x=>x.sync==='recusado')){await idbDel('regs',r.id);await idbDel('fotos',r.id)}
+  for(const c of LOCAL.comps.filter(x=>x.sync==='recusado')){await idbDel('comps',c.id);await idbDel('fotos',c.id)}
+  for(const e of LOCAL.eventos.filter(x=>x.sync==='recusado'))await idbDel('eventos',e.id);
+  for(const v of LOCAL.videos.filter(x=>x.sync==='recusado'))await idbDel('videos',v.id);
+  await carregarLocal();
 }
 
 // ================= Ações =================
@@ -1184,12 +1311,32 @@ async function acao(a,t){
         <p>${navigator.onLine?'Aparelho com internet.':'Aparelho sem internet. Tudo que for registrado fica guardado aqui e é enviado sozinho quando a conexão voltar.'}</p>
         <p><b>${n}</b> ${n===1?'registro aguardando':'registros aguardando'} envio.</p>
         ${vs.length?`<p><b>${vs.length}</b> vídeo(s) na fila (${vs.map(v=>v.mb+' MB').join(', ')}). Vídeos vão por último; os registros não esperam por eles.</p>`:''}
-        ${rc.length?`<div class="lida" style="border-color:var(--c4)"><b>${rc.length} recusado(s) pelo servidor</b>${rc.slice(0,5).map(x=>`<div class="hint">${fmt(x.ts)} · ${esc(x.erroServidor||'')}</div>`).join('')}<p class="hint">Esses não serão reenviados. Avise o gestor.</p></div>`:''}
+        ${rc.length?`<div class="lida" style="border-color:var(--c4)"><b>${rc.length} recusado(s) pelo servidor</b>${rc.slice(0,5).map(x=>`<div class="hint">${fmt(x.ts)} · ${esc(x.erroServidor||'')}</div>`).join('')}<p class="hint">${GESTOR?'Use Corrigir e reenviar abaixo.':'Eles continuam guardados neste aparelho. Avise o gestor.'}</p></div>`:''}
         ${SYNC.erro?`<p class="nfcmsg err">Último erro: ${esc(SYNC.erro)}</p>`:''}
         ${SYNC.erroVideo?`<p class="nfcmsg err">Último erro de vídeo: ${esc(SYNC.erroVideo)}</p>`:''}
         ${SYNC.ultimo?`<p class="hint">Última tentativa: ${fmt(SYNC.ultimo)}</p>`:''}
-        <button class="btn pri" data-act="enviarAgora" ${navigator.onLine?'':'disabled'}>Enviar agora</button>`}
+        <button class="btn pri" data-act="enviarAgora" ${navigator.onLine?'':'disabled'}>Enviar agora</button>
+        ${n||vs.length||rc.length?'<button class="btn" data-act="backup">Salvar cópia de segurança (arquivo)</button>':''}
+        ${GESTOR&&(rc.length||corrigiveis().datas.length)?'<button class="btn" data-act="corrigir">Corrigir e reenviar recusados</button>':''}
+        ${GESTOR&&rc.length?'<button class="btn dng" data-act="apagarRec">Apagar recusados deste aparelho</button>':''}`}
         <button class="btn" data-act="fechar">Fechar</button>`);break}
+    case 'backup':closeLayer();toast('Preparando o arquivo…');try{await exportarBackup()}catch(err){sheet(`<h2>Não foi possível salvar</h2><p>${esc(err.message)}</p><button class="btn" data-act="fechar">Fechar</button>`)}break;
+    case 'importar':{
+      // campo criado na hora (fora da tela): se a tela redesenhar enquanto a pessoa escolhe o arquivo, a escolha não se perde
+      const i=document.createElement('input');i.type='file';i.accept='.json,application/json';
+      i.onchange=async()=>{const f=i.files&&i.files[0];if(!f)return;toast('Lendo o arquivo…');
+        try{await importarBackup(f)}catch(err){sheet(`<h2>Não foi possível importar</h2><p>${esc(err.message)}</p><button class="btn" data-act="fechar">Fechar</button>`)}};
+      i.click();break}
+    case 'corrigir':if(!GESTOR){go('gpin');break}await carregarLocal();sheet(vCorrigir());break;
+    case 'corrigirOk':{
+      const i=document.getElementById('corrData'),er=document.getElementById('corrErr');
+      if(i&&!i.value){er.textContent='Escolha a data.';er.hidden=false;break}
+      t.disabled=true;
+      try{const n=await corrigirRecusados(i?i.value:'');await carregarLocal();closeLayer();toast(n+' item(ns) corrigido(s) · enviando');agendarEnvio();if(podeRender())render()}
+      catch(err){t.disabled=false;er.textContent=err.message;er.hidden=false}
+      break}
+    case 'apagarRec':{const k=recusados().length;sheet(`<h2>Apagar ${k} recusado(s)?</h2><p>Eles somem deste aparelho de vez, com as fotos. Os registros que aguardam envio não são tocados.</p><p class="hint">Antes, salve a cópia de segurança e tente "Corrigir e reenviar".</p><div class="btns"><button class="btn" data-act="fechar">Cancelar</button><button class="btn dng" data-act="apagarRecOk">Apagar</button></div>`);break}
+    case 'apagarRecOk':await apagarRecusados();closeLayer();toast('Recusados apagados');if(podeRender())render();else updateChip();break;
     case 'enviarAgora':closeLayer();await syncTick();toast(pendentes()||pendVideos()?'Ainda há itens na fila':'Tudo enviado');break;
     case 'atualizar':toast('Atualizando…');await atualizarDoServidor();toast('Atualizado');break;
     // gestor

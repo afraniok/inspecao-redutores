@@ -58,13 +58,25 @@ function _erroServidor(j) {
 }
 async function apiPost(corpo) {
   var tk = await tokenAtual();
-  var r = await fetch(CONFIG.API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // evita preflight CORS
-    body: JSON.stringify(Object.assign({ token: tk || '' }, corpo))
-  });
-  if (!r.ok) throw new Error('Servidor respondeu ' + r.status);
-  var j = await r.json();
+  // Wi-Fi que cai no meio do envio pode deixar a conexão pendurada para sempre ("Enviando..." sem fim).
+  // Com limite de tempo, a tentativa termina e a fila tenta de novo depois.
+  var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  var limite = corpo && corpo.action === 'video' ? 900000 : 240000;
+  var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, limite) : null;
+  var r, j;
+  try {
+    r = await fetch(CONFIG.API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // evita preflight CORS
+      body: JSON.stringify(Object.assign({ token: tk || '' }, corpo)),
+      signal: ctrl ? ctrl.signal : undefined
+    });
+    if (!r.ok) throw new Error('Servidor respondeu ' + r.status);
+    j = await r.json();
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('Tempo esgotado (' + Math.round(limite / 60000) + ' min) enviando. A conexão está lenta ou caiu.');
+    throw e;
+  } finally { if (timer) clearTimeout(timer); }
   if (!j.ok) throw _erroServidor(j);
   return j;
 }
