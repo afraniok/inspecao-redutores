@@ -230,6 +230,21 @@ body.wide #app{max-width:1120px}
 .viewer iframe,.viewer video{width:min(100%,960px);aspect-ratio:16/9;max-height:78vh;border:0;border-radius:8px;background:#000}
 .viewer .vbox{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
 .viewer a{color:#fff;font-weight:600}
+/* pauta de reunião */
+.pgrid{grid-template-columns:repeat(auto-fill,minmax(360px,1fr));align-items:start}
+.pcard{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.pcard textarea.pobs{min-height:64px;font-size:15px}
+.pitem{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--bg)}
+.pitem.on{border-color:var(--accent);background:var(--accent-soft)}
+.pitem img{width:56px;height:56px;object-fit:cover;border-radius:6px;flex:none}
+.pitem input[type=checkbox],#pautaSoSel{width:22px;height:22px;flex:none;accent-color:var(--accent)}
+.obsreun{border:2px solid var(--accent);background:var(--accent-soft);border-radius:8px;padding:8px 12px;break-inside:avoid}
+.obsreun p{margin-top:4px;white-space:pre-wrap}
+.ptab{width:100%;border-collapse:collapse;font-size:13px}
+.ptab th,.ptab td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.ptab th{background:var(--surface-2)}
+.relred{display:flex;flex-direction:column;gap:12px}
+@media print{.relred{break-before:page}.ptab tr{break-inside:avoid}}
 /* relatório */
 .rel{background:#fff;color:#122019;border:1px solid var(--line);border-radius:12px;padding:22px;display:flex;flex-direction:column;gap:14px;margin-top:10px}
 .relhead{background:var(--accent);color:#fff;border-radius:8px;padding:14px 16px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
@@ -656,23 +671,26 @@ function compFalta(){const d=compDraft,m=[];if(!d.mec)m.push('sua identificaçã
 function updateCompSave(){const b=document.getElementById('compSave'),w=document.getElementById('compWhy');if(!b||!compDraft)return;const m=compFalta();b.disabled=m.length>0;w.textContent=m.length?'Falta: '+m.join(' e '):'Pronto para salvar'}
 
 // ================= Relatório (PDF pela impressão do navegador) =================
-function vRel(){
-  const r=redById(nav.red),p=prog(r.id),em=EST&&EST.em;
-  const blocoItem=(e,it)=>{
-    const g=last(r.id,e.id,it);
+// Bloco de um item no relatório (PDF). obsReuniao: texto do gestor para a pauta de reunião (opcional).
+function relItemHtml(rid,e,it,obsReuniao,comRedutor){
+    const g=last(rid,e.id,it),em=EST&&EST.em;
     if(!g)return '';
     const comps=compsDe(g,em),f=fotosDe(g);
-    return `<div class="relitem"><h3>${esc(e.nome)} · ${esc(itemNome(it))} ${statusPill(g)}</h3>
+    return `<div class="relitem"><h3>${comRedutor?esc(comRedutor)+' · ':''}${esc(e.nome)} · ${esc(itemNome(it))} ${statusPill(g)}</h3>
       <div class="hint">${esc(mecNome(g.mec,g.mecNome))} · ${fmt(g.ts)}${g.condOriginal?` · condição original: ${esc(condNome(g.condOriginal))}`:''}</div>
       ${g.tags&&g.tags.length?`<div class="tags">${g.tags.map(t=>`<span class="mini">${esc(t)}</span>`).join('')}</div>`:''}
-      ${g.relato?`<p>${esc(g.relato)}</p>`:''}
+      ${obsReuniao?`<div class="obsreun"><b>Para discutir</b><p>${esc(obsReuniao)}</p></div>`:''}
+      ${g.relato?`<p><b>Relato:</b> ${esc(g.relato)}</p>`:''}
       ${ajustesHtml(g)}
       ${f.length?`<div class="relfotos">${f.map((x,i)=>`<img src="${esc(x.p)}" alt="Foto ${i+1}">`).join('')}</div>`:''}
       ${comps.map(c=>{const vs=videosDe(c).lista.filter(v=>v.drive);const cf=fotosDe(c);return `<div class="comp"><div class="meta"><b>Complemento</b> · ${esc(mecNome(c.mec,c.mecNome))} · ${fmt(c.ts)}</div>${c.texto?`<p>${esc(c.texto)}</p>`:''}
         ${cf.length?`<div class="relfotos">${cf.map((x,i)=>`<img src="${esc(x.p)}" alt="Foto ${i+1} do complemento">`).join('')}</div>`:''}
         ${vs.length?`<div>${vs.map(v=>`<div class="hint">Vídeo ${v.n}: <a href="${esc(driveVer(v.drive))}" target="_blank" rel="noopener">${esc(driveVer(v.drive))}</a></div>`).join('')}</div>`:''}</div>`}).join('')}
     </div>`;
-  };
+}
+function vRel(){
+  const r=redById(nav.red),p=prog(r.id);
+  const blocoItem=(e,it)=>relItemHtml(r.id,e,it);
   const ordem=[];for(const c of [3,2,1])for(const e of eixosDe(r.id))for(const it of e.itens){const g=last(r.id,e.id,it);if(g&&g.cond===c)ordem.push([e,it])}
   return `<div class="topbar noprint"><button class="back" data-act="relVolta" aria-label="Voltar">‹</button><div class="tt"><div class="eyebrow">Relatório</div><h2>${esc(r.nome)}</h2></div><button class="btn sm pri" data-act="imprimir">Gerar PDF</button></div>
   <p class="hint noprint">Na janela de impressão, escolha <b>Salvar como PDF</b>. As fotos vêm do Drive em alta resolução: espere carregar.${navigator.onLine?'':' <b>Sem internet: as fotos não vão aparecer.</b>'}</p>
@@ -699,6 +717,125 @@ async function imprimirRel(){
     new Promise(res=>setTimeout(res,20000))
   ]);
   try{window.print()}catch(e){toast('Não foi possível abrir a impressão')}
+}
+
+// ================= Pauta de reunião (gestor, de preferência no PC) =================
+// Seleção dos itens a discutir e observação de cada um, salvas no servidor (aba Pauta).
+// Sem escolha salva, já vêm marcados os itens em Monitorar e Crítico.
+let PAUTA={dados:null,sujo:{},carregando:false,erro:'',status:'',soSel:false};
+const chPauta=(rid,eid,it)=>rid+'|'+eid+'|'+it;
+const pVal=k=>PAUTA.sujo[k]||(PAUTA.dados&&PAUTA.dados[k])||null;
+const pSel=(k,g)=>{const v=pVal(k);return v?!!v.sel:!!(g&&g.cond>=2)};
+const pObs=k=>{const v=pVal(k);return v?(v.obs||''):''};
+const pTitulo=()=>pObs('PAUTA|TITULO')||'Reunião com a RENK · redutores TORQMAX';
+function itensComRegistro(rid){
+  const o=[];for(const e of eixosDe(rid))for(const it of e.itens){const g=last(rid,e.id,it);if(g)o.push({e,it,g,k:chPauta(rid,e.id,it)})}
+  return o.sort((a,b)=>b.g.cond-a.g.cond);
+}
+function pautaSelecionados(){
+  const out=[];
+  for(const r of CAD.redutores){
+    const itens=itensComRegistro(r.id).filter(x=>pSel(x.k,x.g)),geral=pObs(r.id+'|GERAL').trim();
+    if(itens.length||geral)out.push({r,itens,geral});
+  }
+  return out;
+}
+function vPauta(){
+  const top=`<div class="topbar"><button class="back" data-act="pautaVolta" aria-label="Voltar">‹</button><div class="tt"><div class="eyebrow">Gestor</div><h2>Pauta de reunião</h2></div><span id="pautaStatus" class="hint">${esc(PAUTA.status)}</span></div>`;
+  if(PAUTA.carregando)return top+'<div class="spin"></div>';
+  if(!PAUTA.dados)return top+`<div class="stack" style="max-width:560px"><p class="nfcmsg err">${esc(PAUTA.erro||'Precisa de internet para abrir a pauta.')}</p><button class="btn pri" data-act="pauta">Tentar de novo</button></div>`;
+  const sel=pautaSelecionados(),nItens=sel.reduce((n,x)=>n+x.itens.length,0);
+  const card=r=>{
+    const itens=itensComRegistro(r.id),gk=r.id+'|GERAL',nSel=itens.filter(x=>pSel(x.k,x.g)).length;
+    const vis=PAUTA.soSel?itens.filter(x=>pSel(x.k,x.g)):itens;
+    if(PAUTA.soSel&&!nSel&&!pObs(gk).trim())return '';
+    return `<div class="pcard">
+      <div class="row" style="justify-content:space-between;flex-wrap:wrap"><b style="font-size:17px">${esc(r.nome)}</b><span class="hint">${esc(r.id)} · ${nSel} de ${itens.length} marcado(s)</span></div>
+      <label class="label" style="margin-top:8px">Observação geral do redutor</label>
+      <textarea class="pobs" data-pk="${esc(gk)}" placeholder="Histórico, falhas na safra, o que perguntar à Renk…">${esc(pObs(gk))}</textarea>
+      ${itens.length?'':'<p class="hint">Nenhum item inspecionado nesta entressafra.</p>'}
+      ${vis.map(({e,it,g,k})=>{const on=pSel(k,g),f=fotosDe(g)[0];return `<div class="pitem ${on?'on':''}">
+        <label class="row" style="gap:10px;cursor:pointer;align-items:flex-start">
+          <input type="checkbox" class="pchk" data-pk="${esc(k)}" ${on?'checked':''}>
+          ${f?`<img src="${esc(f.t)}" alt="" loading="lazy">`:''}
+          <span style="flex:1;min-width:0"><b>${esc(e.nome)} · ${esc(itemNome(it))}</b> ${statusPill(g)}<small class="hint" style="display:block">${esc(g.relato||(g.tags||[]).join(', ')||'Sem relato')}</small></span>
+        </label>
+        ${on?`<textarea class="pobs" data-pk="${esc(k)}" placeholder="Observação para a reunião (o que aconteceu, o que perguntar, o que pedir)">${esc(pObs(k))}</textarea>`:''}
+      </div>`}).join('')}
+    </div>`;
+  };
+  return top+`<div class="stack" style="gap:12px">
+    <label class="label" for="pautaTitulo">Título da pauta</label>
+    <input class="txt" id="pautaTitulo" data-pk="PAUTA|TITULO" value="${esc(pTitulo())}" style="font-family:var(--f-body);font-size:17px">
+    <div class="row" style="flex-wrap:wrap;gap:10px">
+      <span><b>${nItens}</b> item(ns) em <b>${sel.length}</b> redutor(es)</span>
+      <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="pautaSoSel" ${PAUTA.soSel?'checked':''}>Mostrar só os marcados</label>
+      <span style="flex:1"></span>
+      <button class="btn pri sm" data-act="pautaPdf" ${nItens||sel.length?'':'disabled'}>Gerar PDF da pauta</button>
+    </div>
+    <p class="hint">Itens em Monitorar e Crítico já vêm marcados. As observações são salvas sozinhas no servidor (aba Pauta da planilha).</p>
+    <div class="rgrid pgrid">${CAD.redutores.map(card).join('')}</div>
+  </div>`;
+}
+function vPautaRel(){
+  const sel=pautaSelecionados(),n=sel.reduce((a,x)=>a+x.itens.length,0);
+  const resumo=sel.flatMap(({r,itens})=>itens.map(x=>`<tr><td>${esc(r.nome)}</td><td>${esc(x.e.nome)} · ${esc(itemNome(x.it))}</td><td>${statusPill(x.g)}</td><td>${esc(pObs(x.k).slice(0,180))}${pObs(x.k).length>180?'…':''}</td></tr>`)).join('');
+  return `<div class="topbar noprint"><button class="back" data-act="pautaRelVolta" aria-label="Voltar">‹</button><div class="tt"><div class="eyebrow">Pauta de reunião</div><h2>PDF</h2></div><button class="btn sm pri" data-act="imprimir">Gerar PDF</button></div>
+  <p class="hint noprint">Na janela de impressão, escolha <b>Salvar como PDF</b>. Espere as fotos carregarem.${navigator.onLine?'':' <b>Sem internet: as fotos não vão aparecer.</b>'}</p>
+  <div class="rel">
+    <div class="relhead"><div><h1>${esc(pTitulo())}</h1><p>Redutores TORQMAX · moendas A e B · ${n} ponto(s) em ${sel.length} redutor(es) · ${fmtDia(Date.now())}</p></div><div class="uam">UAM</div></div>
+    <h2>Resumo dos pontos</h2>
+    <table class="ptab"><thead><tr><th>Redutor</th><th>Item</th><th>Condição</th><th>Para discutir</th></tr></thead><tbody>${resumo||'<tr><td colspan="4">Nenhum item marcado.</td></tr>'}</tbody></table>
+    ${sel.map(({r,itens,geral})=>`<section class="relred">
+      <h2>${esc(r.nome)}</h2>
+      <p class="hint">${esc(r.local||'')} · ${esc(r.id)} · modelo ${esc(r.modelo||'')}</p>
+      ${geral?`<div class="obsreun"><b>Observação geral</b><p>${esc(geral)}</p></div>`:''}
+      ${itens.map(x=>relItemHtml(r.id,x.e,x.it,pObs(x.k))).join('')}
+    </section>`).join('')}
+  </div>`;
+}
+async function carregarPauta(){
+  PAUTA.carregando=true;PAUTA.erro='';render();
+  if(!navigator.onLine||DEMO){PAUTA.carregando=false;PAUTA.erro=DEMO?'A pauta precisa do servidor (não funciona em demonstração).':'Sem internet. A pauta fica no servidor.';render();return}
+  try{
+    await refreshEstado();
+    const j=await apiPost({action:'pauta',pinGestor:GESTOR_PIN});
+    PAUTA.dados=j.pauta||{};
+    const pend=ls('insp-pauta-sujo');                       // o que não chegou a salvar da última vez
+    if(pend&&typeof pend==='object'){PAUTA.sujo=Object.assign(pend,PAUTA.sujo);salvarPautaDepois(500)}
+  }catch(err){
+    PAUTA.carregando=false;
+    if(err&&err.codigo==='pin'){erroGestor(err);return}
+    PAUTA.erro='Não consegui abrir a pauta: '+err.message;
+  }
+  PAUTA.carregando=false;if(['pauta','pautaRel'].includes(nav.screen))render();
+}
+let pautaT=null;
+function pautaStatus(t){PAUTA.status=t;const e=document.getElementById('pautaStatus');if(e)e.textContent=t}
+function marcarPauta(k,campos){
+  const atual=pVal(k)||{};
+  PAUTA.sujo[k]=Object.assign({chave:k,sel:atual.sel,obs:atual.obs||''},campos);
+  ls('insp-pauta-sujo',PAUTA.sujo);pautaStatus('Alterado…');salvarPautaDepois(1200);
+}
+function salvarPautaDepois(ms){clearTimeout(pautaT);pautaT=setTimeout(salvarPauta,ms)}
+async function salvarPauta(){
+  clearTimeout(pautaT);
+  const lote=PAUTA.sujo,ks=Object.keys(lote);
+  if(!ks.length)return true;
+  PAUTA.sujo={};pautaStatus('Salvando…');
+  try{
+    await apiPost({action:'pautaSalvar',pinGestor:GESTOR_PIN,disp:DISP,itens:ks.map(k=>({chave:k,sel:!!lote[k].sel,obs:lote[k].obs||''}))});
+    for(const k of ks)PAUTA.dados[k]=Object.assign({},lote[k],{em:Date.now()});
+    if(!Object.keys(PAUTA.sujo).length)ls('insp-pauta-sujo',null);
+    pautaStatus('Salvo às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));
+    return true;
+  }catch(err){
+    for(const k of ks)if(!PAUTA.sujo[k])PAUTA.sujo[k]=lote[k];   // devolve à fila sem apagar o que foi digitado depois
+    ls('insp-pauta-sujo',PAUTA.sujo);
+    if(err&&err.codigo==='pin'){erroGestor(err);return false}
+    pautaStatus('Não salvou ('+err.message+'). Tentando de novo…');salvarPautaDepois(15000);
+    return false;
+  }
 }
 
 // ================= Telas da inspeção (só depois da etiqueta NFC do redutor) =================
@@ -809,6 +946,7 @@ function vGestor(){
   <div class="stack" style="max-width:560px">
     <p class="hint">Com o modo gestor ativo, o histórico de cada item mostra os botões <b>Mudar condição</b>, <b>Excluir</b> e <b>Restaurar</b>. Toda mudança fica registrada na aba Ajustes, com o motivo; o registro original nunca é apagado.</p>
     <button class="btn pri" data-act="home">Ver andamento dos redutores</button>
+    <button class="btn" data-act="pauta">Preparar reunião (pauta com observações)</button>
     <button class="btn" data-act="gTags">Etiquetas NFC (redutores e crachás)</button>
     <div class="rec">
       <h3>Fila deste aparelho</h3>
@@ -846,8 +984,8 @@ function vGTags(){
 
 // ================= Render =================
 const app=document.getElementById('app'),layer=document.getElementById('layer');
-const LARGAS=['inicio','cons','hist','rel','gestor','gTags'];
-const COM_FORM=['item','comp','cracha','gpin'];
+const LARGAS=['inicio','cons','hist','rel','gestor','gTags','pauta','pautaRel'];
+const COM_FORM=['item','comp','cracha','gpin','pauta'];
 const podeRender=()=>!COM_FORM.includes(nav.screen)&&!layer.innerHTML;
 function render(){
   document.body.classList.toggle('wide',LARGAS.includes(nav.screen));
@@ -858,8 +996,8 @@ function render(){
   if(['cons','hist','rel'].includes(nav.screen)&&!redById(nav.red))nav={screen:'inicio'};
   if(nav.screen==='hist'&&!eixoDe(nav.red,nav.eixo))nav={screen:'cons',red:nav.red};
   if(nav.screen==='comp'&&(!compDraft||!redById(compDraft.red)))nav={screen:'inicio'};
-  if(['gestor','gTags'].includes(nav.screen)&&!GESTOR)nav={screen:'gpin'};
-  const V={inicio:vInicio,cons:vCons,hist:vHist,rel:vRel,comp:vComp,naoCad:vNaoCad,cracha:vCracha,redutor:vRedutor,eixo:vEixo,item:vItem,fim:vFim,gpin:vGpin,gestor:vGestor,gTags:vGTags}[nav.screen]||vInicio;
+  if(['gestor','gTags','pauta','pautaRel'].includes(nav.screen)&&!GESTOR)nav={screen:'gpin'};
+  const V={inicio:vInicio,cons:vCons,hist:vHist,rel:vRel,comp:vComp,naoCad:vNaoCad,cracha:vCracha,redutor:vRedutor,eixo:vEixo,item:vItem,fim:vFim,gpin:vGpin,gestor:vGestor,gTags:vGTags,pauta:vPauta,pautaRel:vPautaRel}[nav.screen]||vInicio;
   app.innerHTML=V();
   if(nav.screen==='cracha')ls('insp-aguarda',{red:nav.red,ts:Date.now()});
   if(nav.screen==='item'&&draft)updateSave();
@@ -1344,6 +1482,10 @@ async function acao(a,t){
     case 'entrarGestor':{const v=(document.getElementById('pin')||{}).value||'';const hv=CAD.pinSal!==undefined?await sha256(CAD.pinSal+':'+v):await sha256(v);if(CAD.pinHash&&v&&hv===CAD.pinHash){GESTOR=true;GESTOR_PIN=v;go('gestor');refreshEstado().then(()=>{if(nav.screen==='gestor')render()})}else{const er=document.getElementById('pinErr');if(er)er.hidden=false}break}
     case 'sairGestor':GESTOR=false;GESTOR_PIN='';if(['gestor','gTags','gpin'].includes(nav.screen))go('inicio');else render();toast('Modo gestor encerrado');break;
     case 'gestorVolta':go('gestor');break;
+    case 'pauta':go('pauta');await carregarPauta();break;
+    case 'pautaVolta':{const ok=await salvarPauta();if(!ok&&Object.keys(PAUTA.sujo).length&&!confirm('Algumas observações ainda não foram salvas no servidor. Elas ficam guardadas neste computador e são enviadas quando você abrir a pauta de novo. Sair mesmo assim?'))break;go('gestor');break}
+    case 'pautaPdf':await salvarPauta();go('pautaRel');break;
+    case 'pautaRelVolta':go('pauta');break;
     case 'gTags':go('gTags');break;
     case 'gAjuste':{
       if(!navigator.onLine){toast('Conecte à internet para alterar');break}
@@ -1411,9 +1553,12 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('input',e=>{
   if(e.target.id==='relato'&&draft){draft.relato=e.target.value;persistDraft();updateSave()}
   if(e.target.id==='compTexto'&&compDraft){compDraft.texto=e.target.value;persistComp();updateCompSave()}
+  if(nav.screen==='pauta'&&e.target.dataset&&e.target.dataset.pk&&e.target.type!=='checkbox')marcarPauta(e.target.dataset.pk,{obs:e.target.value,sel:true});   // só existe campo de observação em item marcado
   if(e.target.id==='matIn'){const er=document.getElementById('matErr');if(er)er.hidden=true}
 });
 document.addEventListener('change',async e=>{
+  if(nav.screen==='pauta'&&e.target.classList&&e.target.classList.contains('pchk')){const k=e.target.dataset.pk;marcarPauta(k,{sel:e.target.checked,obs:pObs(k)});render();return}
+  if(e.target.id==='pautaSoSel'){PAUTA.soSel=e.target.checked;render();return}
   const id=e.target.id,files=[...(e.target.files||[])];
   if(!files.length)return;
   e.target.value='';
@@ -1442,11 +1587,14 @@ function voltar(){
     case 'rel':go('cons');return true;
     case 'comp':acao('compSair');return true;
     case 'gTags':go('gestor');return true;
+    case 'pauta':acao('pautaVolta');return true;
+    case 'pautaRel':go('pauta');return true;
   }
   return false;
 }
 function armarVoltar(){try{if(!(history.state&&history.state.insp))history.pushState({insp:1},'')}catch(e){}}
 window.addEventListener('popstate',()=>{if(voltar())armarVoltar()});
+window.addEventListener('beforeunload',e=>{if(Object.keys(PAUTA.sujo).length){salvarPauta();e.preventDefault();e.returnValue=''}});
 
 // ================= Início =================
 async function boot(){
