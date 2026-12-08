@@ -724,7 +724,8 @@ async function imprimirRel(){
 // Sem escolha salva, já vêm marcados os itens em Monitorar e Crítico.
 let PAUTA={dados:null,sujo:{},carregando:false,erro:'',status:'',soSel:false};
 const chPauta=(rid,eid,it)=>rid+'|'+eid+'|'+it;
-const pVal=k=>PAUTA.sujo[k]||(PAUTA.dados&&PAUTA.dados[k])||null;
+// PAUTA.dados guarda sempre o valor atual (o que está na tela); PAUTA.sujo só lista as chaves que faltam salvar.
+const pVal=k=>(PAUTA.dados&&PAUTA.dados[k])||null;
 const pSel=(k,g)=>{const v=pVal(k);return v?!!v.sel:!!(g&&g.cond>=2)};
 const pObs=k=>{const v=pVal(k);return v?(v.obs||''):''};
 const pTitulo=()=>pObs('PAUTA|TITULO')||'Reunião com a RENK · redutores TORQMAX';
@@ -802,7 +803,7 @@ async function carregarPauta(){
     const j=await apiPost({action:'pauta',pinGestor:GESTOR_PIN});
     PAUTA.dados=j.pauta||{};
     const pend=ls('insp-pauta-sujo');                       // o que não chegou a salvar da última vez
-    if(pend&&typeof pend==='object'){PAUTA.sujo=Object.assign(pend,PAUTA.sujo);salvarPautaDepois(500)}
+    if(pend&&typeof pend==='object'&&Object.keys(pend).length){for(const k in pend){PAUTA.dados[k]=pend[k];PAUTA.sujo[k]=true}salvarPautaDepois(500)}
   }catch(err){
     PAUTA.carregando=false;
     if(err&&err.codigo==='pin'){erroGestor(err);return}
@@ -812,30 +813,35 @@ async function carregarPauta(){
 }
 let pautaT=null;
 function pautaStatus(t){PAUTA.status=t;const e=document.getElementById('pautaStatus');if(e)e.textContent=t}
+function guardarPautaLocal(){const o={};for(const k in PAUTA.sujo)o[k]=PAUTA.dados[k];ls('insp-pauta-sujo',Object.keys(o).length?o:null)}
 function marcarPauta(k,campos){
   const atual=pVal(k)||{};
-  PAUTA.sujo[k]=Object.assign({chave:k,sel:atual.sel,obs:atual.obs||''},campos);
-  ls('insp-pauta-sujo',PAUTA.sujo);pautaStatus('Alterado…');salvarPautaDepois(1200);
+  PAUTA.dados[k]=Object.assign({chave:k,sel:atual.sel,obs:atual.obs||''},campos);   // vale na hora, na tela
+  PAUTA.sujo[k]=true;guardarPautaLocal();pautaStatus('Alterado…');salvarPautaDepois(1200);
 }
 function salvarPautaDepois(ms){clearTimeout(pautaT);pautaT=setTimeout(salvarPauta,ms)}
+let pautaSalvando=null;
 async function salvarPauta(){
   clearTimeout(pautaT);
-  const lote=PAUTA.sujo,ks=Object.keys(lote);
+  if(pautaSalvando){await pautaSalvando;if(!Object.keys(PAUTA.sujo).length)return true}   // um envio por vez
+  const ks=Object.keys(PAUTA.sujo);
   if(!ks.length)return true;
+  const itens=ks.map(k=>({chave:k,sel:!!PAUTA.dados[k].sel,obs:PAUTA.dados[k].obs||''}));   // foto do valor atual
   PAUTA.sujo={};pautaStatus('Salvando…');
+  let fim;pautaSalvando=new Promise(r=>fim=r);
   try{
-    await apiPost({action:'pautaSalvar',pinGestor:GESTOR_PIN,disp:DISP,itens:ks.map(k=>({chave:k,sel:!!lote[k].sel,obs:lote[k].obs||''}))});
-    for(const k of ks)PAUTA.dados[k]=Object.assign({},lote[k],{em:Date.now()});
-    if(!Object.keys(PAUTA.sujo).length)ls('insp-pauta-sujo',null);
-    pautaStatus('Salvo às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));
+    await apiPost({action:'pautaSalvar',pinGestor:GESTOR_PIN,disp:DISP,itens});
+    guardarPautaLocal();
+    if(Object.keys(PAUTA.sujo).length)salvarPautaDepois(1200);   // mudou mais coisa enquanto salvava
+    pautaStatus(Object.keys(PAUTA.sujo).length?'Alterado…':'Salvo às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));
     return true;
   }catch(err){
-    for(const k of ks)if(!PAUTA.sujo[k])PAUTA.sujo[k]=lote[k];   // devolve à fila sem apagar o que foi digitado depois
-    ls('insp-pauta-sujo',PAUTA.sujo);
+    for(const k of ks)PAUTA.sujo[k]=true;   // volta para a fila; o valor na tela continua o mais novo
+    guardarPautaLocal();
     if(err&&err.codigo==='pin'){erroGestor(err);return false}
     pautaStatus('Não salvou ('+err.message+'). Tentando de novo…');salvarPautaDepois(15000);
     return false;
-  }
+  }finally{pautaSalvando=null;fim()}
 }
 
 // ================= Telas da inspeção (só depois da etiqueta NFC do redutor) =================
