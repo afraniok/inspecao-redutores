@@ -425,7 +425,8 @@ function fotosDe(g){
 function compsDe(g,em){
   const m=new Map();for(const c of (g.comps||[]))m.set(c.id,c);
   for(const c of LOCAL.comps)if(c.registro_id===g.id&&c.sync!=='recusado'&&!m.has(c.id)&&!servidorSabe(c,em))m.set(c.id,c);
-  return [...m.values()].sort((a,b)=>a.ts-b.ts);
+  // complemento excluído pelo gestor: só o gestor vê (para poder restaurar); relatório e andamento nunca mostram
+  return [...m.values()].filter(c=>!c.excluido||GESTOR).sort((a,b)=>a.ts-b.ts);
 }
 // Vídeos de um complemento: {drive:id} já no Drive, {local:id} ainda no celular
 function videosDe(c){
@@ -520,9 +521,11 @@ function videosHtml(c){
     `<button class="vid ${v.local?'pend':''}" data-act="video" ${v.drive?`data-drive="${esc(v.drive)}"`:`data-local="${esc(v.local)}"`}><i></i>Vídeo ${v.n}<small>${v.mb?v.mb+' MB':''}${v.local?' · no celular':''}</small></button>`).join('')}
     ${faltam?`<span class="mini q">${faltam} vídeo${faltam>1?'s':''} ainda enviando</span>`:''}</div>`;
 }
-function compHtml(c){
-  return `<div class="comp"><div class="meta"><b>Complemento</b> · ${esc(mecNome(c.mec,c.mecNome))} · ${fmt(c.ts)}${c.sync==='pend'?' · <span class="mini q">Aguardando envio</span>':''}</div>
-    ${c.texto?`<p>${esc(c.texto)}</p>`:''}${fotosHtml(c)}${videosHtml(c)}</div>`;
+function compHtml(c,acoes){
+  const podeAjustar=acoes&&GESTOR&&!DEMO&&c.sync!=='pend'&&c.sync!=='demo';
+  return `<div class="comp ${c.excluido?'exc':''}"><div class="meta"><b>Complemento</b> · ${esc(mecNome(c.mec,c.mecNome))} · ${fmt(c.ts)}${c.sync==='pend'?' · <span class="mini q">Aguardando envio</span>':''}${c.excluido?' · <span class="mini c3">Complemento excluído</span>':''}</div>
+    ${c.texto?`<p>${esc(c.texto)}</p>`:''}${fotosHtml(c)}${videosHtml(c)}
+    ${podeAjustar?`<div class="acoes">${c.excluido?`<button class="btn sm" data-act="gAjuste" data-a="restaurar_comp" data-reg="${esc(c.id)}">Restaurar complemento</button>`:`<button class="btn sm" data-act="gAjuste" data-a="excluir_comp" data-reg="${esc(c.id)}">Excluir só este complemento</button>`}</div>`:''}</div>`;
 }
 function ajustesHtml(g){
   const a=(g.ajustes||[]).filter(x=>x.acao!=='nova_entressafra');
@@ -535,12 +538,12 @@ function recView(g,o){
   const comps=compsDe(g,o.em);
   const podeAjustar=GESTOR&&!DEMO&&g.sync!=='pend'&&g.sync!=='demo';
   return `<div class="rec ${g.excluido?'exc':''}">
-    <div class="row" style="flex-wrap:wrap">${o.rotulo||''}${statusPill(g)}<span class="meta">${esc(mecNome(g.mec,g.mecNome))} · ${fmt(g.ts)}</span>${g.sync==='pend'?'<span class="mini q">Aguardando envio</span>':''}${g.via==='digitada'?'<span class="mini">matrícula digitada</span>':''}${g.excluido?'<span class="mini c3">Excluído</span>':''}</div>
+    <div class="row" style="flex-wrap:wrap">${o.rotulo||''}${statusPill(g)}<span class="meta">${esc(mecNome(g.mec,g.mecNome))} · ${fmt(g.ts)}</span>${g.sync==='pend'?'<span class="mini q">Aguardando envio</span>':''}${g.via==='digitada'||g.via==='matrícula digitada'?'<span class="mini">matrícula digitada</span>':''}${g.via==='gestor'?'<span class="mini">lançado pelo gestor</span>':''}${g.excluido?'<span class="mini c3">Excluído</span>':''}</div>
     ${fotosHtml(g)||'<p class="hint">Sem fotos.</p>'}
     ${g.tags&&g.tags.length?`<div class="tags">${g.tags.map(t=>`<span class="mini">${esc(t)}</span>`).join('')}</div>`:''}
     ${g.relato?`<p>${esc(g.relato)}</p>`:'<p class="hint">Sem relato.</p>'}
     ${ajustesHtml(g)}
-    ${comps.map(compHtml).join('')}
+    ${comps.map(c=>compHtml(c,o.acoes)).join('')}
     ${o.acoes?`<div class="acoes">
       ${g.excluido?'':`<button class="btn" data-act="compNovo" data-reg="${esc(g.id)}">+ Adicionar complemento</button>`}
       ${podeAjustar?(g.excluido?`<button class="btn" data-act="gAjuste" data-a="restaurar" data-reg="${esc(g.id)}">Restaurar</button>`:
@@ -608,6 +611,7 @@ function vCons(){
   ${progBar(r.id)}
   <div class="counts" style="margin-top:4px">${contagem(p)}${p.mecs.length?`<span class="hint">Por: ${p.mecs.map(m=>esc(mecNome(m))).join(', ')}</span>`:''}</div>
   ${naSessao?`<button class="btn pri" style="width:100%;margin-top:10px" data-act="continuar">Continuar inspeção</button>`:`<p class="banner" style="margin-top:10px">Para registrar inspeção neste redutor, aproxime o celular da etiqueta NFC dele.</p>`}
+  ${GESTOR&&!naSessao?`<button class="btn" style="width:100%;margin-top:8px" data-act="gLancar">Lançar inspeção sem NFC (gestor)</button>`:''}
   <div class="cols2">
     <div><div class="section-h"><h3>Mapa da inspeção</h3><span class="hint">Toque para ver fotos e histórico</span></div>${matriz(r.id,true)}</div>
     <div>
@@ -678,7 +682,7 @@ function updateCompSave(){const b=document.getElementById('compSave'),w=document
 function relItemHtml(rid,e,it,obsReuniao,comRedutor){
     const g=last(rid,e.id,it),em=EST&&EST.em;
     if(!g)return '';
-    const comps=compsDe(g,em),f=fotosDe(g);
+    const comps=compsDe(g,em).filter(c=>!c.excluido),f=fotosDe(g);
     return `<div class="relitem"><h3>${comRedutor?esc(comRedutor)+' · ':''}${esc(e.nome)} · ${esc(itemNome(it))} ${statusPill(g)}</h3>
       <div class="hint">${esc(mecNome(g.mec,g.mecNome))} · ${fmt(g.ts)}${g.condOriginal?` · condição original: ${esc(condNome(g.condOriginal))}`:''}</div>
       ${g.tags&&g.tags.length?`<div class="tags">${g.tags.map(t=>`<span class="mini">${esc(t)}</span>`).join('')}</div>`:''}
@@ -882,10 +886,11 @@ function vNaoCad(){
   ${DEMO?'':'<button class="btn pri" data-act="baixarCad">Atualizar cadastro</button>'}</div>`;
 }
 function vCracha(){
-  const r=redById(nav.red),dig=CAD.permiteDigitar!==false;
+  const r=redById(nav.red),lg=!!nav.lancGestor,dig=CAD.permiteDigitar!==false||lg;
   return `<div class="topbar"><button class="back" data-act="home" aria-label="Cancelar">×</button><div class="tt"><div class="eyebrow">${esc(r.local||'')} · ${esc(r.id)}</div><h2>${esc(r.nome)}</h2></div>${chipBox()}</div>
   ${progBar(r.id)}
-  <p class="lead" style="margin-top:18px">Identifique-se</p>
+  ${lg?`<p class="banner" style="margin-top:12px">Lançamento pelo gestor, sem a etiqueta NFC. Informe a matrícula de quem fez a inspeção. O registro fica marcado como "lançado pelo gestor". Fotos podem vir da galeria.</p>`:''}
+  <p class="lead" style="margin-top:18px">${lg?'Quem fez a inspeção?':'Identifique-se'}</p>
   ${dig?`<div class="idbox">
     <label for="matIn" class="label">Digite sua matrícula</label>
     <input class="txt" id="matIn" inputmode="numeric" autocomplete="off" enterkeyhint="go">
@@ -1051,14 +1056,15 @@ function salvarSessao(){ls('insp-sessao',sessao||null)}
 function tocarSessao(){if(sessao){sessao.last=Date.now();salvarSessao()}}
 function entrar(cod,via){
   const m=mecById(cod);if(!m){toast('Matrícula não cadastrada');return}
-  sessao={red:nav.red,mec:String(m.codigo),via:via||'cracha_nfc',inicio:Date.now(),last:Date.now()};salvarSessao();
+  if(nav.lancGestor)via='gestor';   // lançado pelo gestor sem a etiqueta do redutor: fica marcado no registro
+  sessao={red:nav.red,mec:String(m.codigo),via:via||'cracha_nfc',inicio:Date.now(),last:Date.now()};salvarSessao();nav.lancGestor=false;
   closeLayer();toast('Olá, '+m.nome.split(' ')[0]);go('redutor');
 }
 const compTemConteudo=()=>compDraft&&(compDraft.texto.trim()||compDraft.fotos.length||compDraft.videos.length);
 function abrirRedutor(rid){
   if(!redById(rid)){go('naoCad',{red:rid});return}
   if(sessaoViva()&&sessao.red===rid){if(!['redutor','eixo','item'].includes(nav.screen)){toast('Você já está neste redutor');go('redutor')}else toast('Você já está neste redutor');return}
-  const trocar=()=>{draft=null;idbDel('kv','draft').catch(()=>{});descartarComp();sessao=null;salvarSessao();try{history.replaceState(history.state,'','?r='+encodeURIComponent(rid))}catch(e){}closeLayer();go('cracha',{red:rid})};
+  const trocar=()=>{draft=null;idbDel('kv','draft').catch(()=>{});descartarComp();sessao=null;salvarSessao();try{history.replaceState(history.state,'','?r='+encodeURIComponent(rid))}catch(e){}closeLayer();go('cracha',{red:rid,lancGestor:false})};
   if((draft&&(draft.fotos.length||draft.cond||draft.relato))||compTemConteudo()){
     sheet(`<h2>Trocar de redutor?</h2><p>O que você está preenchendo ainda não foi salvo e será descartado.</p><div class="btns"><button class="btn" data-act="fechar">Continuar aqui</button><button class="btn dng" id="trocarOk">Trocar</button></div>`);
     document.getElementById('trocarOk').onclick=trocar;return;
@@ -1406,13 +1412,13 @@ async function acao(a,t){
   t=t||{dataset:{}};
   tocarSessao();
   switch(a){
-    case 'home':closeLayer();if(['cracha','naoCad','fim','redutor','eixo','item'].includes(nav.screen)){sessao=null;salvarSessao();draft=null;idbDel('kv','draft').catch(()=>{})}try{history.replaceState(history.state,'',baseUrl())}catch(_){}go('inicio');break;
+    case 'home':closeLayer();nav.lancGestor=false;if(['cracha','naoCad','fim','redutor','eixo','item'].includes(nav.screen)){sessao=null;salvarSessao();draft=null;idbDel('kv','draft').catch(()=>{})}try{history.replaceState(history.state,'',baseUrl())}catch(_){}go('inicio');break;
     case 'continuar':if(sessaoViva())go('redutor');else{sessao=null;salvarSessao();render()}break;
     case 'nfcOn':nfcStop();await nfcStart();break;
     case 'baixarCad':toast('Baixando cadastro…');await baixarCadastro();await refreshEstado();render();break;
     case 'matOk':{
       const v=((document.getElementById('matIn')||{}).value||'').trim(),er=document.getElementById('matErr');
-      if(CAD.permiteDigitar===false){toast('Matrícula digitada desativada pelo gestor');break}
+      if(CAD.permiteDigitar===false&&!nav.lancGestor){toast('Matrícula digitada desativada pelo gestor');break}
       if(mecById(v))entrar(v,'digitada');
       else if(er){er.textContent=v?'Matrícula '+v+' não está no cadastro.':'Digite a matrícula.';er.hidden=false}
       break}
@@ -1520,6 +1526,12 @@ async function acao(a,t){
     case 'entrarGestor':{const v=(document.getElementById('pin')||{}).value||'';const hv=CAD.pinSal!==undefined?await sha256(CAD.pinSal+':'+v):await sha256(v);if(CAD.pinHash&&v&&hv===CAD.pinHash){GESTOR=true;GESTOR_PIN=v;go('gestor');refreshEstado().then(()=>{if(nav.screen==='gestor')render()})}else{const er=document.getElementById('pinErr');if(er)er.hidden=false}break}
     case 'sairGestor':GESTOR=false;GESTOR_PIN='';if(['gestor','gTags','gpin'].includes(nav.screen))go('inicio');else render();toast('Modo gestor encerrado');break;
     case 'gestorVolta':go('gestor');break;
+    case 'gLancar':{
+      if(!GESTOR){go('gpin');break}
+      const rid=nav.red;
+      if(sessaoViva()&&sessao.red!==rid){sheet(`<h2>Há uma inspeção aberta</h2><p>${esc(mecNome(sessao.mec))} está com o ${esc(redById(sessao.red).nome)} aberto. Finalize por hoje antes de lançar outro redutor.</p><button class="btn" data-act="fechar">Fechar</button>`);break}
+      draft=null;idbDel('kv','draft').catch(()=>{});sessao=null;salvarSessao();
+      go('cracha',{red:rid,lancGestor:true});break}
     case 'pauta':go('pauta');await carregarPauta();break;
     case 'pautaVolta':{const ok=await salvarPauta();if(!ok&&Object.keys(PAUTA.sujo).length&&!confirm('Algumas observações ainda não foram salvas no servidor. Elas ficam guardadas neste computador e são enviadas quando você abrir a pauta de novo. Sair mesmo assim?'))break;go('gestor');break}
     case 'pautaPdf':await salvarPauta();go('pautaRel');break;
@@ -1528,14 +1540,15 @@ async function acao(a,t){
     case 'gAjuste':{
       if(!navigator.onLine){toast('Conecte à internet para alterar');break}
       AJ={reg:t.dataset.reg,acao:t.dataset.a,para:0,de:+t.dataset.c||0};
-      const tit={excluir:'Excluir este registro?',restaurar:'Restaurar este registro?',condicao:'Mudar a condição'}[AJ.acao];
-      const exp={excluir:'Ele deixa de contar no andamento e no relatório. Continua na planilha e pode ser restaurado.',restaurar:'Ele volta a contar no andamento (se for o mais recente do item).',condicao:'O registro original fica como está; a nova condição passa a valer e fica registrada com o motivo.'}[AJ.acao];
+      const tit={excluir:'Excluir este registro?',restaurar:'Restaurar este registro?',condicao:'Mudar a condição',excluir_comp:'Excluir só este complemento?',restaurar_comp:'Restaurar este complemento?'}[AJ.acao];
+      const exp={excluir:'Ele deixa de contar no andamento e no relatório. Continua na planilha e pode ser restaurado.',restaurar:'Ele volta a contar no andamento (se for o mais recente do item).',condicao:'O registro original fica como está; a nova condição passa a valer e fica registrada com o motivo.',
+        excluir_comp:'A inspeção continua como está. Só este complemento sai do histórico e do relatório. Ele fica na planilha e pode ser restaurado.',restaurar_comp:'O complemento volta a aparecer no histórico e no relatório.'}[AJ.acao];
       sheet(`<h2>${tit}</h2><p>${exp}</p>
         ${AJ.acao==='condicao'?`<div class="conds">${[1,2,3].filter(c=>c!==AJ.de).map(c=>`<button class="cond c${c}" data-act="gAjCond" data-c="${c}"><b><i style="background:var(--c${c})"></i>${COND[c].nome}</b></button>`).join('')}</div>`:''}
         <label for="ajMotivo" class="label">Motivo <small>obrigatório</small></label>
-        <textarea id="ajMotivo" style="min-height:70px" placeholder="${AJ.acao==='excluir'?'Ex.: registro duplicado, item errado':'Ex.: reavaliado em campo com o supervisor'}"></textarea>
+        <textarea id="ajMotivo" style="min-height:70px" placeholder="${AJ.acao==='excluir'||AJ.acao==='excluir_comp'?'Ex.: lançado no redutor errado, duplicado':'Ex.: reavaliado em campo com o supervisor'}"></textarea>
         <p class="nfcmsg err" id="ajErr" hidden></p>
-        <div class="btns"><button class="btn" data-act="fechar">Cancelar</button><button class="btn ${AJ.acao==='excluir'?'dng':'pri'}" data-act="gAjOk">Confirmar</button></div>`);break}
+        <div class="btns"><button class="btn" data-act="fechar">Cancelar</button><button class="btn ${AJ.acao==='excluir'||AJ.acao==='excluir_comp'?'dng':'pri'}" data-act="gAjOk">Confirmar</button></div>`);break}
     case 'gAjCond':AJ.para=+t.dataset.c;document.querySelectorAll('[data-act="gAjCond"]').forEach(b=>b.classList.toggle('on',b===t));break;
     case 'gAjOk':{
       const motivo=((document.getElementById('ajMotivo')||{}).value||'').trim(),er=document.getElementById('ajErr');
